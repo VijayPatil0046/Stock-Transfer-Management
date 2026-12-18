@@ -36,7 +36,7 @@ export default function LoginPage() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Welcome back</h1>
         <p className="mt-1 text-sm text-slate-500">No registration is needed or available.</p>
         <div role="note" className="mt-5 rounded-lg border border-teal-100 bg-teal-50 px-3 py-3 text-sm text-teal-900">
-          <p>Admins: sign in with the seeded administrator account configured for this deployment.</p>
+          <p>Admins: sign in with the seeded administrator account configured for this deployment. Look for sign in section in README.md for details. </p>
           <p className="mt-2">Warehouse managers: use the login credentials provided by your administrator.</p>
         </div>
         {error && <p role="alert" className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
