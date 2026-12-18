@@ -34,7 +34,7 @@ export default function LoginPage() {
           <div><p className="text-lg font-bold text-slate-900">StockFlow</p><p className="text-sm text-slate-500">Sign in to your workspace</p></div>
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Welcome back</h1>
-        <p className="mt-1 text-sm text-slate-500">No registration is needed or available.</p>
+        <p className="mt-1 text-sm text-slate-500">No registration is needed.</p>
         <div role="note" className="mt-5 rounded-lg border border-teal-100 bg-teal-50 px-3 py-3 text-sm text-teal-900">
           <p>Admins: sign in with the seeded administrator account configured for this deployment. Look for sign in section in README.md for details. </p>
           <p className="mt-2">Warehouse managers: use the login credentials provided by your administrator.</p>
