@@ -7,6 +7,7 @@ import com.zetwerk.stm.dto.WarehouseDtos.StockRowResponse;
 import com.zetwerk.stm.dto.WarehouseDtos.ToggleActiveRequest;
 import com.zetwerk.stm.dto.WarehouseDtos.UpdateWarehouseRequest;
 import com.zetwerk.stm.dto.WarehouseDtos.WarehouseResponse;
+import com.zetwerk.stm.dto.TransferDtos.WarehouseSummary;
 import com.zetwerk.stm.service.StockAdjustmentService;
 import com.zetwerk.stm.service.WarehouseService;
 import jakarta.validation.Valid;
@@ -54,6 +55,11 @@ public class WarehouseController {
     @GetMapping
     public List<WarehouseResponse> listWarehouses(@RequestParam(required = false) Boolean active) {
         return warehouseService.listWarehouses(active);
+    }
+
+    @GetMapping("/transfer-options")
+    public List<WarehouseSummary> listTransferOptions() {
+        return warehouseService.listTransferOptions();
     }
 
     @GetMapping("/{id}")

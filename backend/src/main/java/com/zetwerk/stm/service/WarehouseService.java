@@ -2,6 +2,7 @@ package com.zetwerk.stm.service;
 
 import com.zetwerk.stm.domain.TransferStatus;
 import com.zetwerk.stm.domain.Warehouse;
+import com.zetwerk.stm.dto.TransferDtos.WarehouseSummary;
 import com.zetwerk.stm.dto.WarehouseDtos.CreateWarehouseRequest;
 import com.zetwerk.stm.dto.WarehouseDtos.StockMovementResponse;
 import com.zetwerk.stm.dto.WarehouseDtos.StockRowResponse;
@@ -13,6 +14,8 @@ import com.zetwerk.stm.repository.StockMovementRepository;
 import com.zetwerk.stm.repository.StockTransferRepository;
 import com.zetwerk.stm.repository.WarehouseRepository;
 import com.zetwerk.stm.repository.WarehouseStockRepository;
+import com.zetwerk.stm.security.AuthenticatedUser;
+import com.zetwerk.stm.security.CurrentUserService;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -33,20 +36,34 @@ public class WarehouseService {
     private final WarehouseStockRepository warehouseStockRepository;
     private final StockTransferRepository transferRepository;
     private final StockMovementRepository movementRepository;
+    private final CurrentUserService currentUserService;
+    private final AuditService auditService;
 
     public WarehouseService(
             WarehouseRepository warehouseRepository,
             WarehouseStockRepository warehouseStockRepository,
             StockTransferRepository transferRepository,
-            StockMovementRepository movementRepository) {
+            StockMovementRepository movementRepository,
+            CurrentUserService currentUserService,
+            AuditService auditService) {
         this.warehouseRepository = warehouseRepository;
         this.warehouseStockRepository = warehouseStockRepository;
         this.transferRepository = transferRepository;
         this.movementRepository = movementRepository;
+        this.currentUserService = currentUserService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
     public List<WarehouseResponse> listWarehouses(Boolean active) {
+        AuthenticatedUser user = currentUserService.requireUser();
+        if (user.warehouseId() != null) {
+            Warehouse warehouse = requireWarehouse(user.warehouseId());
+            if (active != null && warehouse.isActive() != active) {
+                return List.of();
+            }
+            return List.of(toResponse(warehouse));
+        }
         List<Warehouse> list = active == null
                 ? warehouseRepository.findAllByOrderByCodeAsc()
                 : warehouseRepository.findByActiveOrderByCodeAsc(active);
@@ -55,11 +72,20 @@ public class WarehouseService {
 
     @Transactional(readOnly = true)
     public WarehouseResponse getWarehouse(UUID id) {
+        currentUserService.requireWarehouseAccess(id);
         return toResponse(requireWarehouse(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<WarehouseSummary> listTransferOptions() {
+        return warehouseRepository.findByActiveOrderByCodeAsc(true).stream()
+                .map(w -> new WarehouseSummary(w.getId(), w.getCode(), w.getName(), w.isActive()))
+                .toList();
     }
 
     @Transactional
     public WarehouseResponse createWarehouse(CreateWarehouseRequest req) {
+        currentUserService.requireAdmin();
         String code = normalizeCode(req.code());
         String name = req.name().trim();
         String address = req.address() != null ? req.address().trim() : null;
@@ -77,11 +103,14 @@ public class WarehouseService {
         warehouse.setAddress(address);
         warehouse.setActive(req.active() == null || req.active());
 
-        return toResponse(warehouseRepository.save(warehouse));
+        WarehouseResponse response = toResponse(warehouseRepository.save(warehouse));
+        auditService.record(currentUserService.requireUser(), "WAREHOUSE_CREATED", "WAREHOUSE", response.id(), "Created warehouse " + response.code());
+        return response;
     }
 
     @Transactional
     public WarehouseResponse updateWarehouse(UUID id, UpdateWarehouseRequest req) {
+        currentUserService.requireAdmin();
         Warehouse warehouse = requireWarehouse(id);
         String code = normalizeCode(req.code());
         String name = req.name().trim();
@@ -98,11 +127,14 @@ public class WarehouseService {
         warehouse.setName(name);
         warehouse.setAddress(address);
 
-        return toResponse(warehouseRepository.save(warehouse));
+        WarehouseResponse response = toResponse(warehouseRepository.save(warehouse));
+        auditService.record(currentUserService.requireUser(), "WAREHOUSE_UPDATED", "WAREHOUSE", response.id(), "Updated warehouse " + response.code());
+        return response;
     }
 
     @Transactional
     public WarehouseResponse setActive(UUID id, boolean active) {
+        currentUserService.requireAdmin();
         Warehouse warehouse = requireWarehouse(id);
         if (!active && transferRepository.existsActiveTransferForWarehouse(id, ACTIVE_TRANSFER_STATUSES)) {
             throw new ApiException(
@@ -111,11 +143,14 @@ public class WarehouseService {
                     "Cannot deactivate warehouse " + warehouse.getCode() + " while it participates in active transfers");
         }
         warehouse.setActive(active);
-        return toResponse(warehouseRepository.save(warehouse));
+        WarehouseResponse response = toResponse(warehouseRepository.save(warehouse));
+        auditService.record(currentUserService.requireUser(), active ? "WAREHOUSE_ACTIVATED" : "WAREHOUSE_DEACTIVATED", "WAREHOUSE", response.id(), "Warehouse active=" + active);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public List<StockRowResponse> getWarehouseStock(UUID warehouseId) {
+        currentUserService.requireWarehouseAccess(warehouseId);
         requireWarehouse(warehouseId);
         return warehouseStockRepository.findAllByWarehouseIdWithProduct(warehouseId).stream()
                 .map(ws -> new StockRowResponse(
@@ -133,6 +168,7 @@ public class WarehouseService {
 
     @Transactional(readOnly = true)
     public Page<StockMovementResponse> getWarehouseMovements(UUID warehouseId, Pageable pageable) {
+        currentUserService.requireWarehouseAccess(warehouseId);
         requireWarehouse(warehouseId);
         return movementRepository.findByWarehouseIdWithDetails(warehouseId, pageable)
                 .map(m -> new StockMovementResponse(

@@ -11,6 +11,8 @@ import com.zetwerk.stm.exception.ApiException;
 import com.zetwerk.stm.exception.ErrorCode;
 import com.zetwerk.stm.repository.StockMovementRepository;
 import com.zetwerk.stm.repository.WarehouseStockRepository;
+import com.zetwerk.stm.security.AuthenticatedUser;
+import com.zetwerk.stm.security.CurrentUserService;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,20 +25,30 @@ public class StockAdjustmentService {
     private final ProductService productService;
     private final WarehouseStockRepository stockRepository;
     private final StockMovementRepository movementRepository;
+    private final CurrentUserService currentUserService;
+    private final AuditService auditService;
 
     public StockAdjustmentService(
             WarehouseService warehouseService,
             ProductService productService,
             WarehouseStockRepository stockRepository,
-            StockMovementRepository movementRepository) {
+            StockMovementRepository movementRepository,
+            CurrentUserService currentUserService,
+            AuditService auditService) {
         this.warehouseService = warehouseService;
         this.productService = productService;
         this.stockRepository = stockRepository;
         this.movementRepository = movementRepository;
+        this.currentUserService = currentUserService;
+        this.auditService = auditService;
     }
 
     @Transactional
     public StockRowResponse adjustStock(UUID warehouseId, StockAdjustmentRequest req) {
+        currentUserService.requireWarehouseAccess(warehouseId);
+        if (req.reason() == null || req.reason().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, "Adjustment reason is required");
+        }
         if ((req.delta() == null && req.newQuantity() == null)
                 || (req.delta() != null && req.newQuantity() != null)) {
             throw new ApiException(
@@ -81,6 +93,14 @@ public class StockAdjustmentService {
                 target,
                 null,
                 reason));
+        AuthenticatedUser actor = currentUserService.requireUser();
+        auditService.record(
+                actor,
+                "STOCK_ADJUSTED",
+                "WAREHOUSE_STOCK",
+                product.getId(),
+                "Warehouse " + warehouse.getCode() + ", SKU " + product.getSku() + ", change " + change
+                        + ", quantity " + before + " -> " + target + ", reason: " + reason);
 
         return new StockRowResponse(
                 warehouse.getId(),

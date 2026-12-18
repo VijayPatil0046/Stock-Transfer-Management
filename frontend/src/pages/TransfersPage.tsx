@@ -3,10 +3,12 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDownUp, Download, Plus, Search } from "lucide-react";
 import { api, type TransferStatus, type TransferSummary, type Warehouse } from "../api";
 import { EmptyState, ErrorState, formatDate, LoadingState, PageHeading, StatusBadge } from "../components/Shared";
+import { useToast } from "../components/Toast";
 
 const statuses: TransferStatus[] = ["PENDING", "APPROVED", "IN_TRANSIT", "COMPLETED", "REJECTED", "CANCELLED"];
 
 export default function TransfersPage() {
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [transfers, setTransfers] = useState<TransferSummary[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -57,12 +59,33 @@ export default function TransfersPage() {
     setSearchParams(next);
   }
 
+  async function exportCsv() {
+    try {
+      const blob = await api.downloadTransferExport({
+        status: (status || undefined) as TransferStatus | undefined,
+        sourceId: sourceId || undefined,
+        destinationId: destinationId || undefined,
+        q: query.trim() || undefined,
+        from: from ? `${from}T00:00:00Z` : undefined,
+        to: to ? `${to}T23:59:59.999Z` : undefined,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "transfers.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not export transfers");
+    }
+  }
+
   return (
     <>
       <PageHeading
         title="Transfers"
         description="Track stock as it moves between warehouses."
-        action={<div className="flex flex-wrap gap-2"><a className="secondary-button" href={api.transferExportUrl({ status: (status || undefined) as TransferStatus | undefined, sourceId: sourceId || undefined, destinationId: destinationId || undefined, q: query.trim() || undefined, from: from ? `${from}T00:00:00Z` : undefined, to: to ? `${to}T23:59:59.999Z` : undefined })}><Download className="h-4 w-4" /> Export CSV</a><Link className="primary-button" to="/transfers/new"><Plus className="h-4 w-4" /> New transfer</Link></div>}
+        action={<div className="flex flex-wrap gap-2"><button type="button" className="secondary-button" onClick={() => void exportCsv()}><Download className="h-4 w-4" /> Export CSV</button><Link className="primary-button" to="/transfers/new"><Plus className="h-4 w-4" /> New transfer</Link></div>}
       />
       <form onSubmit={applyFilters} className="mb-5 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-card sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_auto]">
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3"><Search className="h-4 w-4 text-slate-400" /><input className="w-full py-2 text-sm outline-none placeholder:text-slate-400" placeholder="Search transfer code, notes…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>

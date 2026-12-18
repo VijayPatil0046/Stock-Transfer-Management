@@ -1,19 +1,35 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { ArrowLeftRight, Boxes, ChevronDown, LayoutDashboard, Menu, Moon, Sun, Warehouse as WarehouseIcon, X } from "lucide-react";
-
-const navigation = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/warehouses", label: "Warehouses", icon: WarehouseIcon },
-  { to: "/products", label: "Products", icon: Boxes },
-  { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
-];
+import { ArrowLeftRight, Boxes, ClipboardList, LayoutDashboard, LogOut, Menu, Moon, ScrollText, Sun, UserRoundCog, Warehouse as WarehouseIcon, X } from "lucide-react";
+import { useAuth } from "../auth/AuthContext";
+import { useToast } from "./Toast";
 
 export default function Layout() {
+  const { user, signOut } = useAuth();
+  const toast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem("stm-theme") === "dark");
   const location = useLocation();
-  const title = location.pathname.startsWith("/warehouses") ? "Warehouses"
+  const isAdmin = user?.role === "ADMIN";
+  const navigation = isAdmin ? [
+    { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+    { to: "/warehouses", label: "Warehouses", icon: WarehouseIcon },
+    { to: "/inventory", label: "Inventory", icon: ClipboardList },
+    { to: "/products", label: "Products", icon: Boxes },
+    { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
+    { to: "/admin/users", label: "User management", icon: UserRoundCog },
+    { to: "/admin/audit", label: "Audit log", icon: ScrollText },
+  ] : [
+    { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+    { to: "/my-warehouse", label: "My warehouse", icon: WarehouseIcon },
+    { to: "/my-stock-movements", label: "Stock movements", icon: ScrollText },
+    { to: "/products", label: "Products", icon: Boxes },
+    { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
+  ];
+  const title = location.pathname.startsWith("/admin/users") ? "User management"
+    : location.pathname.startsWith("/admin/audit") ? "Audit log"
+      : location.pathname.startsWith("/inventory") ? "Inventory"
+        : location.pathname.startsWith("/my-warehouse") || location.pathname.startsWith("/my-stock-movements") || location.pathname.startsWith("/warehouses") ? "Warehouses"
     : location.pathname.startsWith("/products") ? "Products"
       : location.pathname.startsWith("/transfers") ? "Stock transfers" : "Overview";
 
@@ -22,6 +38,14 @@ export default function Layout() {
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
     localStorage.setItem("stm-theme", next ? "dark" : "light");
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOut();
+    } catch {
+      toast.error("This browser was signed out, but the server could not invalidate the session.");
+    }
   }
 
   const sidebar = (
@@ -51,10 +75,10 @@ export default function Layout() {
       </nav>
       <div className="border-t border-slate-200 p-4">
         <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-teal-800">WH</div>
-          <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-800">Warehouse team</p><p className="text-xs text-slate-500">Operations workspace</p></div>
-          <ChevronDown className="h-4 w-4 text-slate-400" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-teal-800">{user?.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div>
+          <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-800">{user?.name}</p><p className="truncate text-xs text-slate-500">{isAdmin ? "Administrator" : user?.warehouseCode}</p></div>
         </div>
+        <button className="mt-3 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={() => void handleSignOut()}><LogOut className="h-4 w-4" /> Sign out</button>
       </div>
     </div>
   );

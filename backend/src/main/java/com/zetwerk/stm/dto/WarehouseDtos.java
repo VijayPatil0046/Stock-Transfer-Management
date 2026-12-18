@@ -2,6 +2,7 @@ package com.zetwerk.stm.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -73,6 +74,7 @@ public final class WarehouseDtos {
 
             Integer newQuantity,
 
+            @NotBlank(message = "Adjustment reason is required")
             @Size(max = 250, message = "Reason must be at most 250 characters")
             String reason
     ) {}

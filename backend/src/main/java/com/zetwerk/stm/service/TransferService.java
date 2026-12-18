@@ -30,6 +30,8 @@ import com.zetwerk.stm.repository.StockTransferItemRepository;
 import com.zetwerk.stm.repository.StockTransferRepository;
 import com.zetwerk.stm.repository.TransferStatusHistoryRepository;
 import com.zetwerk.stm.repository.WarehouseStockRepository;
+import com.zetwerk.stm.security.AuthenticatedUser;
+import com.zetwerk.stm.security.CurrentUserService;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -65,6 +67,8 @@ public class TransferService {
     private final TransferStatusHistoryRepository historyRepository;
     private final StockMovementRepository movementRepository;
     private final TransferStateMachine stateMachine;
+    private final CurrentUserService currentUserService;
+    private final AuditService auditService;
 
     public TransferService(
             WarehouseService warehouseService,
@@ -74,7 +78,9 @@ public class TransferService {
             StockTransferItemRepository itemRepository,
             TransferStatusHistoryRepository historyRepository,
             StockMovementRepository movementRepository,
-            TransferStateMachine stateMachine) {
+            TransferStateMachine stateMachine,
+            CurrentUserService currentUserService,
+            AuditService auditService) {
         this.warehouseService = warehouseService;
         this.productRepository = productRepository;
         this.stockRepository = stockRepository;
@@ -83,10 +89,14 @@ public class TransferService {
         this.historyRepository = historyRepository;
         this.movementRepository = movementRepository;
         this.stateMachine = stateMachine;
+        this.currentUserService = currentUserService;
+        this.auditService = auditService;
     }
 
     @Transactional
     public TransferDetailResponse createTransfer(CreateTransferRequest req) {
+        AuthenticatedUser actor = currentUserService.requireUser();
+        currentUserService.requireWarehouseAccess(req.sourceWarehouseId());
         if (req.sourceWarehouseId().equals(req.destinationWarehouseId())) {
             throw new ApiException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
@@ -170,7 +180,7 @@ public class TransferService {
         transfer.setDestinationWarehouse(destination);
         transfer.setStatus(TransferStatus.PENDING);
         transfer.setNotes(trimOrNull(req.notes()));
-        transfer.setRequestedBy(trimOrNull(req.requestedBy()));
+        transfer.setRequestedBy(actor.name());
         transfer = transferRepository.save(transfer);
 
         List<StockTransferItem> items = new ArrayList<>();
@@ -181,6 +191,12 @@ public class TransferService {
 
         String initialComment = transfer.getNotes() != null ? transfer.getNotes() : "Transfer submitted";
         historyRepository.save(new TransferStatusHistory(transfer, null, TransferStatus.PENDING, initialComment));
+        auditService.record(
+                actor,
+                "TRANSFER_CREATED",
+                "TRANSFER",
+                transfer.getId(),
+                transfer.getTransferNumber() + " from " + source.getCode() + " to " + destination.getCode());
 
         transferRepository.flush();
         return getTransfer(transfer.getId());
@@ -188,11 +204,22 @@ public class TransferService {
 
     @Transactional
     public TransferDetailResponse transitionTransfer(UUID transferId, TransferAction action, String comment) {
+        AuthenticatedUser actor = currentUserService.requireUser();
         StockTransfer transfer = transferRepository.findByIdForUpdate(transferId)
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.NOT_FOUND,
                         ErrorCode.TRANSFER_NOT_FOUND,
                         "Transfer not found: " + transferId));
+        currentUserService.requireTransferAccess(
+                transfer.getSourceWarehouse().getId(),
+                transfer.getDestinationWarehouse().getId());
+        if (!currentUserService.canPerformTransferAction(
+                actor,
+                transfer.getSourceWarehouse().getId(),
+                transfer.getDestinationWarehouse().getId(),
+                action)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "You are not allowed to perform this transfer action");
+        }
 
         TransferStatus fromStatus = transfer.getStatus();
         TransferStatus toStatus = stateMachine.transition(fromStatus, action);
@@ -208,6 +235,12 @@ public class TransferService {
         transfer.setStatus(toStatus);
         transferRepository.save(transfer);
         historyRepository.save(new TransferStatusHistory(transfer, fromStatus, toStatus, trimOrNull(comment)));
+        auditService.record(
+                actor,
+                "TRANSFER_" + toStatus.name(),
+                "TRANSFER",
+                transfer.getId(),
+                transfer.getTransferNumber() + (comment == null || comment.isBlank() ? "" : ": " + trimOrNull(comment)));
         transferRepository.flush();
 
         return getTransfer(transferId);
@@ -222,7 +255,9 @@ public class TransferService {
             Instant to,
             String q,
             Pageable pageable) {
-        Specification<StockTransfer> spec = buildSpec(status, sourceId, destinationId, from, to, q);
+        AuthenticatedUser actor = currentUserService.requireUser();
+        Specification<StockTransfer> spec = buildSpec(
+                status, sourceId, destinationId, from, to, q, actor.warehouseId());
         Page<StockTransfer> page = transferRepository.findAll(spec, pageable);
         return mapTransferSummaryPage(page);
     }
@@ -235,7 +270,9 @@ public class TransferService {
             Instant from,
             Instant to,
             String q) {
-        Specification<StockTransfer> spec = buildSpec(status, sourceId, destinationId, from, to, q);
+        AuthenticatedUser actor = currentUserService.requireUser();
+        Specification<StockTransfer> spec = buildSpec(
+                status, sourceId, destinationId, from, to, q, actor.warehouseId());
         List<StockTransfer> transfers = transferRepository.findAll(
                 spec,
                 org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
@@ -244,11 +281,15 @@ public class TransferService {
 
     @Transactional(readOnly = true)
     public TransferDetailResponse getTransfer(UUID transferId) {
+        AuthenticatedUser actor = currentUserService.requireUser();
         StockTransfer transfer = transferRepository.findByIdWithWarehouses(transferId)
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.NOT_FOUND,
                         ErrorCode.TRANSFER_NOT_FOUND,
                         "Transfer not found: " + transferId));
+        currentUserService.requireTransferAccess(
+                transfer.getSourceWarehouse().getId(),
+                transfer.getDestinationWarehouse().getId());
 
         List<TransferLineResponse> lines = itemRepository.findAllByTransferIdWithProduct(transferId).stream()
                 .map(i -> new TransferLineResponse(
@@ -303,7 +344,13 @@ public class TransferService {
                 lines,
                 history,
                 movements,
-                stateMachine.allowedActions(transfer.getStatus()));
+                stateMachine.allowedActions(transfer.getStatus()).stream()
+                        .filter(action -> currentUserService.canPerformTransferAction(
+                                actor,
+                                transfer.getSourceWarehouse().getId(),
+                                transfer.getDestinationWarehouse().getId(),
+                                action))
+                        .toList());
     }
 
     public Page<TransferSummaryResponse> mapTransferSummaryPage(Page<StockTransfer> page) {
@@ -417,7 +464,8 @@ public class TransferService {
             UUID destinationId,
             Instant from,
             Instant to,
-            String q) {
+            String q,
+            UUID managerWarehouseId) {
         return (root, query, cb) -> {
             if (query != null && Long.class != query.getResultType() && long.class != query.getResultType()) {
                 root.fetch("sourceWarehouse");
@@ -445,6 +493,11 @@ public class TransferService {
                         cb.like(cb.lower(root.get("transferNumber")), pattern),
                         cb.like(cb.lower(cb.coalesce(root.get("notes"), "")), pattern),
                         cb.like(cb.lower(cb.coalesce(root.get("requestedBy"), "")), pattern)));
+            }
+            if (managerWarehouseId != null) {
+                predicates.add(cb.or(
+                        cb.equal(root.get("sourceWarehouse").get("id"), managerWarehouseId),
+                        cb.equal(root.get("destinationWarehouse").get("id"), managerWarehouseId)));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };

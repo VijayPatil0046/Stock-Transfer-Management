@@ -7,6 +7,8 @@ import com.zetwerk.stm.dto.ProductDtos.UpdateProductRequest;
 import com.zetwerk.stm.exception.ApiException;
 import com.zetwerk.stm.exception.ErrorCode;
 import com.zetwerk.stm.repository.ProductRepository;
+import com.zetwerk.stm.security.AuthenticatedUser;
+import com.zetwerk.stm.security.CurrentUserService;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -18,9 +20,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProductService {
 
     private final ProductRepository productRepository;
+    private final CurrentUserService currentUserService;
+    private final AuditService auditService;
 
-    public ProductService(ProductRepository productRepository) {
+    public ProductService(
+            ProductRepository productRepository,
+            CurrentUserService currentUserService,
+            AuditService auditService) {
         this.productRepository = productRepository;
+        this.currentUserService = currentUserService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -38,6 +47,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponse createProduct(CreateProductRequest req) {
+        currentUserService.requireAdmin();
         String sku = normalizeSku(req.sku());
         if (productRepository.existsBySkuIgnoreCase(sku)) {
             throw new ApiException(HttpStatus.CONFLICT, ErrorCode.DUPLICATE_CODE, "Product SKU already exists: " + sku);
@@ -48,11 +58,14 @@ public class ProductService {
         product.setName(req.name().trim());
         product.setUnit(normalizeUnit(req.unit()));
 
-        return toResponse(productRepository.save(product));
+        ProductResponse response = toResponse(productRepository.save(product));
+        auditService.record(currentUserService.requireUser(), "PRODUCT_CREATED", "PRODUCT", response.id(), "Created SKU " + response.sku());
+        return response;
     }
 
     @Transactional
     public ProductResponse updateProduct(UUID id, UpdateProductRequest req) {
+        currentUserService.requireAdmin();
         Product product = requireProduct(id);
         String sku = normalizeSku(req.sku());
         if (productRepository.existsBySkuIgnoreCaseAndIdNot(sku, id)) {
@@ -63,7 +76,9 @@ public class ProductService {
         product.setName(req.name().trim());
         product.setUnit(normalizeUnit(req.unit()));
 
-        return toResponse(productRepository.save(product));
+        ProductResponse response = toResponse(productRepository.save(product));
+        auditService.record(currentUserService.requireUser(), "PRODUCT_UPDATED", "PRODUCT", response.id(), "Updated SKU " + response.sku());
+        return response;
     }
 
     public Product requireProduct(UUID id) {

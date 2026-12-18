@@ -5,29 +5,34 @@ import { api, ApiError, type Product, type StockRow, type StockShortage, type Wa
 import { ErrorState, LoadingState, PageHeading } from "../components/Shared";
 import { useToast } from "../components/Toast";
 import { validateTransferDraft, type TransferDraftLine } from "./transferValidation";
+import { useAuth } from "../auth/AuthContext";
 
 export default function TransferFormPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const { user } = useAuth();
+  const [warehouses, setWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name" | "active">>>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
   const [sourceId, setSourceId] = useState("");
   const [destinationId, setDestinationId] = useState("");
   const [lines, setLines] = useState<TransferDraftLine[]>([{ productId: "", quantity: "1" }]);
   const [notes, setNotes] = useState("");
-  const [requestedBy, setRequestedBy] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [shortages, setShortages] = useState<StockShortage[]>([]);
 
   useEffect(() => {
-    Promise.all([api.warehouses(true), api.products()])
-      .then(([warehouseList, productList]) => { setWarehouses(warehouseList); setProducts(productList); })
+    Promise.all([api.transferWarehouseOptions(), api.products()])
+      .then(([warehouseList, productList]) => {
+        setWarehouses(warehouseList);
+        setProducts(productList);
+        if (user?.role === "WAREHOUSE_MANAGER" && user.warehouseId) setSourceId(user.warehouseId);
+      })
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not load transfer options"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (!sourceId) { setStock([]); return; }
@@ -59,7 +64,6 @@ export default function TransferFormPage() {
         destinationWarehouseId: destinationId,
         lines: lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
         notes: notes.trim() || undefined,
-        requestedBy: requestedBy.trim() || undefined,
       });
       toast.success(`Transfer ${created.transferNumber} created`);
       navigate(`/transfers/${created.id}`);
@@ -97,7 +101,7 @@ export default function TransferFormPage() {
           <h2 className="font-semibold text-slate-900">Transfer route</h2>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className="text-sm font-medium text-slate-700">Source warehouse
-              <select className="field mt-2" required value={sourceId} onChange={(event) => setSourceId(event.target.value)}><option value="">Select source</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} — {warehouse.name}</option>)}</select>
+              <select className="field mt-2" required disabled={user?.role === "WAREHOUSE_MANAGER"} value={sourceId} onChange={(event) => setSourceId(event.target.value)}><option value="">Select source</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} — {warehouse.name}</option>)}</select>
             </label>
             <label className="text-sm font-medium text-slate-700">Destination warehouse
               <select className="field mt-2" required value={destinationId} onChange={(event) => setDestinationId(event.target.value)}><option value="">Select destination</option>{warehouses.filter((warehouse) => warehouse.id !== sourceId).map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} — {warehouse.name}</option>)}</select>
@@ -127,7 +131,7 @@ export default function TransferFormPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
           <h2 className="font-semibold text-slate-900">Additional details</h2>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700">Requested by <span className="font-normal text-slate-400">(optional)</span><input className="field mt-2" maxLength={100} value={requestedBy} onChange={(event) => setRequestedBy(event.target.value)} placeholder="Name" /></label>
+            <div className="text-sm font-medium text-slate-700">Requested by<p className="mt-2 text-slate-500">{user?.name}</p></div>
             <label className="text-sm font-medium text-slate-700">Notes <span className="font-normal text-slate-400">(optional)</span><input className="field mt-2" maxLength={250} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add context for the receiving team" /></label>
           </div>
         </section>

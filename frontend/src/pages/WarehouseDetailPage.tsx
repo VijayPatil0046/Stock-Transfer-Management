@@ -87,7 +87,7 @@ export default function WarehouseDetailPage() {
         )}
       </section>
 
-      <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+      <section id="stock-movements" className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
         <div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold text-slate-900">Movement ledger</h2><p className="mt-0.5 text-xs text-slate-500">A complete record of adjustments and transfers</p></div>
         {!movements?.content.length ? <EmptyState title="No movements recorded" detail="Stock changes will appear here." /> : (
           <div className="divide-y divide-slate-100">{movements.content.map((movement) => <div key={movement.id} className="flex flex-wrap items-center gap-3 px-5 py-4">

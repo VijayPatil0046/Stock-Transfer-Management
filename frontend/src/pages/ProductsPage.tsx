@@ -3,9 +3,12 @@ import { Search, Plus, Boxes, Pencil } from "lucide-react";
 import { api, type Product } from "../api";
 import { EmptyState, ErrorState, LoadingState, PageHeading } from "../components/Shared";
 import { useToast } from "../components/Toast";
+import { useAuth } from "../auth/AuthContext";
 
 export default function ProductsPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const canManageProducts = user?.role === "ADMIN";
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -56,9 +59,9 @@ export default function ProductsPage() {
       <PageHeading
         title="Products"
         description="A single catalog for every SKU tracked in your warehouses."
-        action={<button className="primary-button" onClick={() => { setEditing(null); setForm({ sku: "", name: "", unit: "pcs" }); setShowForm((open) => !open); }}><Plus className="h-4 w-4" /> Add product</button>}
+        action={canManageProducts ? <button className="primary-button" onClick={() => { setEditing(null); setForm({ sku: "", name: "", unit: "pcs" }); setShowForm((open) => !open); }}><Plus className="h-4 w-4" /> Add product</button> : undefined}
       />
-      {showForm && <form onSubmit={submit} className="mb-6 grid gap-3 rounded-2xl border border-teal-100 bg-teal-50/50 p-5 md:grid-cols-4">
+      {canManageProducts && showForm && <form onSubmit={submit} className="mb-6 grid gap-3 rounded-2xl border border-teal-100 bg-teal-50/50 p-5 md:grid-cols-4">
         <input className="field" placeholder="SKU" value={form.sku} required minLength={2} maxLength={40} onChange={(event) => setForm({ ...form, sku: event.target.value.toUpperCase() })} />
         <input className="field" placeholder="Product name" value={form.name} required minLength={2} maxLength={150} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         <input className="field" placeholder="Unit" value={form.unit} maxLength={20} onChange={(event) => setForm({ ...form, unit: event.target.value })} />
@@ -78,7 +81,7 @@ export default function ProductsPage() {
                   <td className="px-5 py-4"><span className="inline-flex items-center gap-2 font-semibold text-slate-800"><Boxes className="h-4 w-4 text-teal-600" />{product.sku}</span></td>
                   <td className="px-5 py-4 text-slate-700">{product.name}</td>
                   <td className="px-5 py-4 text-slate-500">{product.unit}</td>
-                  <td className="px-5 py-4 text-right"><button className="secondary-button px-2.5 py-1.5" onClick={() => editProduct(product)}><Pencil className="h-3.5 w-3.5" /> Edit</button></td>
+                  <td className="px-5 py-4 text-right">{canManageProducts && <button className="secondary-button px-2.5 py-1.5" onClick={() => editProduct(product)}><Pencil className="h-3.5 w-3.5" /> Edit</button>}</td>
                 </tr>)}
               </tbody>
             </table>

@@ -50,4 +50,7 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
 
     @Query("SELECT COALESCE(SUM(ws.reserved), 0) FROM WarehouseStock ws")
     long sumTotalReserved();
+
+    @Query("SELECT COALESCE(SUM(ws.quantity - ws.reserved), 0) FROM WarehouseStock ws")
+    long sumTotalAvailable();
 }
