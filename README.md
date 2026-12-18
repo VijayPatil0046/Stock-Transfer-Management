@@ -66,6 +66,20 @@ Create products in the product catalog, then use a warehouse's stock view to rec
 
 Create a transfer by selecting source and destination warehouses and adding products and quantities. A pending transfer reserves stock at the source. After approval, the source manager dispatches it; the destination manager completes it on arrival. Rejected transfers release their reservation.
 
+### Sample usage and end-to-end test
+
+Use a local or test environment with sample data so the walkthrough does not change production inventory.
+
+1. Sign in as an Admin. Create two active warehouses, `WH-A` and `WH-B`, and a product such as `DEMO-001` (unit: `each`).
+2. Open `WH-A`, adjust `DEMO-001` by **+20**, and provide a reason such as `Initial test stock`.
+3. In **User management**, create a manager assigned to `WH-A` and another assigned to `WH-B`. Sign in as the source manager.
+4. Open **Transfers → New transfer**. Select `WH-A` as the source, `WH-B` as the destination, request **5** units of `DEMO-001`, and create the transfer.
+   - Expected: the transfer is **PENDING**. In `WH-A`, on hand remains 20, reserved is 5, and available is 15.
+5. Sign in as the destination manager and approve the transfer. Sign in as the source manager and dispatch it. Then sign in as the destination manager and complete it.
+   - Expected: the transfer is **COMPLETED**. `WH-A` has 15 on hand and 0 reserved; `WH-B` has 5 on hand. Check the stock movements for both warehouses.
+6. To test rejection, create another transfer from `WH-A` to `WH-B` and reject it as the destination manager.
+   - Expected: the transfer is **REJECTED** and its reservation is released; on-hand quantities do not change.
+
 ## Configuration
 
 | Variable | Purpose |
