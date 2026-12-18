@@ -10,7 +10,7 @@ StockFlow is a warehouse inventory and stock-transfer management application. It
 
 ## Sign in
 
-There is **no public registration**. An administrator account is seeded automatically by the backend using the deployment's configured admin credentials. Sign in with the credentials configured for that deployment; the password is not published here.
+There is **no public registration**. An administrator account is seeded automatically by the backend using the deployment's configured admin credentials. Sign in with the credentials configured for that deployment; Admin: email: admin@gmail.com, password: Admin@123456.
 
 Warehouse managers should not register either. An administrator creates their accounts and provides their login credentials. Contact the administrator if you need access or a password reset.
 
